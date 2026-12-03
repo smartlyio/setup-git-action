@@ -133,18 +133,59 @@ exports.setupGitAction = setupGitAction;
 exports.cleanupGitAction = cleanupGitAction;
 const core = __importStar(__nccwpck_require__(186));
 const exec = __importStar(__nccwpck_require__(514));
+const GIT_EXTRAHEADER_KEY = 'http.https://github.com/.extraheader';
 function authHeader(token) {
     return `basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+}
+// actions/checkout persists its own extraheader, sometimes in a config file
+// it includes rather than the repo's main local config. git sends every
+// configured value as its own Authorization header, so leaving an existing
+// one in place alongside ours causes a 400 Duplicate header on push, while
+// silently skipping ours would push with checkout's token instead of the
+// one this action was given. So: find every existing occurrence (wherever
+// its file lives), remove it, and restore it again on cleanup.
+function getExistingHeaders() {
+    return __awaiter(this, void 0, void 0, function* () {
+        const headers = [];
+        yield exec.exec('git', ['config', '--show-origin', '--get-all', GIT_EXTRAHEADER_KEY], {
+            ignoreReturnCode: true,
+            silent: true,
+            listeners: {
+                stdline: (line) => {
+                    const match = line.match(/^file:(\S+)\t(.*)$/);
+                    if (match) {
+                        core.setSecret(match[2]);
+                        headers.push({ file: match[1], value: match[2] });
+                    }
+                }
+            }
+        });
+        return headers;
+    });
 }
 function setupGitAction(email, username, token) {
     return __awaiter(this, void 0, void 0, function* () {
         core.info('Setting up git config for commit user');
         yield exec.exec('git', ['config', 'user.email', email]);
         yield exec.exec('git', ['config', 'user.name', username]);
+        const existing = yield getExistingHeaders();
+        if (existing.length > 0) {
+            core.info(`removing ${existing.length} pre-existing git extraheader(s) (e.g. set by actions/checkout) so this action's token is the one used for push`);
+            for (const header of existing) {
+                yield exec.exec('git', [
+                    'config',
+                    '--file',
+                    header.file,
+                    '--unset-all',
+                    GIT_EXTRAHEADER_KEY
+                ]);
+            }
+            core.saveState('previousExtraheaders', JSON.stringify(existing));
+        }
         core.info('Setting up git config for token authentication');
         yield exec.exec('git', [
             'config',
-            'http.https://github.com/.extraheader',
+            GIT_EXTRAHEADER_KEY,
             `AUTHORIZATION: ${authHeader(token)}`
         ]);
     });
@@ -154,11 +195,22 @@ function cleanupGitAction() {
         core.info('Unsetting git config');
         yield exec.exec('git', ['config', '--unset', 'user.email']);
         yield exec.exec('git', ['config', '--unset', 'user.name']);
-        yield exec.exec('git', [
-            'config',
-            '--unset',
-            'http.https://github.com/.extraheader'
-        ]);
+        yield exec.exec('git', ['config', '--unset', GIT_EXTRAHEADER_KEY]);
+        const saved = core.getState('previousExtraheaders');
+        if (saved) {
+            const headers = JSON.parse(saved);
+            core.info(`restoring ${headers.length} pre-existing git extraheader(s) removed during setup`);
+            for (const header of headers) {
+                yield exec.exec('git', [
+                    'config',
+                    '--file',
+                    header.file,
+                    '--replace-all',
+                    GIT_EXTRAHEADER_KEY,
+                    header.value
+                ]);
+            }
+        }
     });
 }
 
