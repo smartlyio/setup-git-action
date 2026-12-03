@@ -1,5 +1,5 @@
 name: 'Setup git publish action'
-description: 'Setup git with an SSH key for pushing changes'
+description: 'Setup git with token authentication for pushing changes'
 inputs:
   email:
     description: "Email to use with git"
@@ -9,6 +9,9 @@ inputs:
     description: 'Username to use with git'
     required: false
     default: 'Github Action'
+  token:
+    description: 'GitHub token (job GITHUB_TOKEN or a minted GitHub App installation token) to authenticate to git over HTTPS'
+    required: true
 runs:
   using: 'node24'
   main: 'dist/index.js'

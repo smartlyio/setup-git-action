@@ -1,6 +1,5 @@
 import * as core from '@actions/core'
-import {cleanupGitAction, getEnv, setupGitAction} from './setup-git-action'
-import {randomUUID} from 'crypto'
+import {cleanupGitAction, setupGitAction} from './setup-git-action'
 
 function isPost(): boolean {
   // Will be false if the environment variable doesn't exist; true if it does.
@@ -13,15 +12,12 @@ async function run(): Promise<void> {
     core.saveState('isPost', post)
     const email: string = core.getInput('email')
     const username: string = core.getInput('username')
-    const deployKey: string = getEnv('GIT_DEPLOY_KEY')
+    const token: string = core.getInput('token', {required: true})
 
     if (!post) {
-      const directory = `_github_home_${randomUUID()}`
-      core.saveState('directory', directory)
-      await setupGitAction(email, username, deployKey, directory)
+      await setupGitAction(email, username, token)
     } else {
-      const directory = core.getState('directory')
-      await cleanupGitAction(directory)
+      await cleanupGitAction()
     }
   } catch (error) {
     core.setFailed((error as Error).message)

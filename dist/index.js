@@ -51,7 +51,6 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 const core = __importStar(__nccwpck_require__(186));
 const setup_git_action_1 = __nccwpck_require__(331);
-const crypto_1 = __nccwpck_require__(113);
 function isPost() {
     // Will be false if the environment variable doesn't exist; true if it does.
     return !!process.env['STATE_isPost'];
@@ -63,15 +62,12 @@ function run() {
             core.saveState('isPost', post);
             const email = core.getInput('email');
             const username = core.getInput('username');
-            const deployKey = (0, setup_git_action_1.getEnv)('GIT_DEPLOY_KEY');
+            const token = core.getInput('token', { required: true });
             if (!post) {
-                const directory = `_github_home_${(0, crypto_1.randomUUID)()}`;
-                core.saveState('directory', directory);
-                yield (0, setup_git_action_1.setupGitAction)(email, username, deployKey, directory);
+                yield (0, setup_git_action_1.setupGitAction)(email, username, token);
             }
             else {
-                const directory = core.getState('directory');
-                yield (0, setup_git_action_1.cleanupGitAction)(directory);
+                yield (0, setup_git_action_1.cleanupGitAction)();
             }
         }
         catch (error) {
@@ -132,83 +128,37 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.getEnv = getEnv;
-exports.getSshPath = getSshPath;
-exports.sshKeyscan = sshKeyscan;
+exports.authHeader = authHeader;
 exports.setupGitAction = setupGitAction;
 exports.cleanupGitAction = cleanupGitAction;
 const core = __importStar(__nccwpck_require__(186));
 const exec = __importStar(__nccwpck_require__(514));
-const path = __importStar(__nccwpck_require__(17));
-const process = __importStar(__nccwpck_require__(282));
-const fs_1 = __nccwpck_require__(147);
-function getEnv(name) {
-    const value = process.env[name];
-    if (value === undefined) {
-        throw new Error(`No ${name} environment variable set`);
-    }
-    return value;
+function authHeader(token) {
+    return `basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
 }
-function getSshPath(subdir, name) {
-    const temp = getEnv('RUNNER_TEMP');
-    return path.join(temp, subdir, name);
-}
-function sshKeyscan() {
+function setupGitAction(email, username, token) {
     return __awaiter(this, void 0, void 0, function* () {
-        let stderr = '';
-        let stdout = '';
-        const options = {};
-        options.listeners = {
-            stdout: (data) => {
-                stdout += data.toString();
-            },
-            stderr: (data) => {
-                stderr += data.toString();
-            }
-        };
-        yield exec.exec('ssh-keyscan', ['-t', 'rsa', 'github.com'], options);
-        core.info(`Stderr from ssh-keyscan: ${stderr}`);
-        return stdout;
-    });
-}
-function setupGitAction(email, username, deployKey, directory) {
-    return __awaiter(this, void 0, void 0, function* () {
-        const keyPath = getSshPath(directory, 'id_rsa');
-        const knownHostsPath = getSshPath(directory, 'known_hosts');
-        const sshDir = path.dirname(keyPath);
-        yield fs_1.promises.mkdir(sshDir, { recursive: true });
-        core.info(`Writing deploy key to ${keyPath}`);
-        yield fs_1.promises.writeFile(keyPath, `${deployKey}\n`, { mode: 0o400 });
-        core.info('Running ssh-keyscan for github.com');
-        const githubKey = yield sshKeyscan();
-        yield fs_1.promises.writeFile(knownHostsPath, githubKey);
         core.info('Setting up git config for commit user');
         yield exec.exec('git', ['config', 'user.email', email]);
         yield exec.exec('git', ['config', 'user.name', username]);
-        core.info('Setting up git config for ssh command');
-        const sshCommand = `ssh -i ${sshDir}/id_rsa -o UserKnownHostsFile=${sshDir}/known_hosts`;
-        yield exec.exec('git', ['config', 'core.sshCommand', sshCommand]);
-        core.info('Setting git remote url');
-        const repoFullName = process.env['GITHUB_REPOSITORY'];
-        const origin = `git@github.com:${repoFullName}.git`;
-        yield exec.exec('git', ['remote', 'set-url', 'origin', origin]);
+        core.info('Setting up git config for token authentication');
+        yield exec.exec('git', [
+            'config',
+            'http.https://github.com/.extraheader',
+            `AUTHORIZATION: ${authHeader(token)}`
+        ]);
     });
 }
-function cleanupGitAction(directory) {
+function cleanupGitAction() {
     return __awaiter(this, void 0, void 0, function* () {
-        const keyPath = getSshPath(directory, 'id_rsa');
-        const knownHosts = getSshPath(directory, 'known_hosts');
-        core.info('Shredding files containing secrets');
-        yield exec.exec('shred', ['-zuf', keyPath]);
-        yield exec.exec('shred', ['-zuf', knownHosts]);
-        core.info('Unsettings git config');
+        core.info('Unsetting git config');
         yield exec.exec('git', ['config', '--unset', 'user.email']);
         yield exec.exec('git', ['config', '--unset', 'user.name']);
-        yield exec.exec('git', ['config', '--unset', 'core.sshCommand']);
-        core.info('Resetting git remote url');
-        const repoFullName = process.env['GITHUB_REPOSITORY'];
-        const origin = `https://github.com/${repoFullName}`;
-        yield exec.exec('git', ['remote', 'set-url', 'origin', origin]);
+        yield exec.exec('git', [
+            'config',
+            '--unset',
+            'http.https://github.com/.extraheader'
+        ]);
     });
 }
 
@@ -3721,14 +3671,6 @@ module.exports = require("os");
 
 "use strict";
 module.exports = require("path");
-
-/***/ }),
-
-/***/ 282:
-/***/ ((module) => {
-
-"use strict";
-module.exports = require("process");
 
 /***/ }),
 
