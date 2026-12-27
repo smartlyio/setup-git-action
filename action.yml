@@ -13,6 +13,6 @@ inputs:
     description: 'GitHub token (job GITHUB_TOKEN or a minted GitHub App installation token) to authenticate to git over HTTPS'
     required: true
 runs:
-  using: 'node24'
+  using: 'node26'
   main: 'dist/index.js'
   post: 'dist/index.js'
