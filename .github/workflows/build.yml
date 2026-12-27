@@ -30,8 +30,13 @@ jobs:
 
   test:
     runs-on: ubuntu-24.04
+    env:
+      EMAIL_INPUT: test@example.com
+      USERNAME_INPUT: example-test
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      with:
+        persist-credentials: false
     - name: Setup Node.js
       uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
       with:
@@ -40,7 +45,9 @@ jobs:
       run: |
         npm install
         npm run all
-        git clean -fXd
+    - uses: webiny/action-post-run@2a0e96f0e55f0e698cf2a3d85670e3577ae30a30 # 3.1.0
+      with:
+        run: sh .github/scripts/test_post.sh
     - name: Test executing the action
       uses: ./
       with:

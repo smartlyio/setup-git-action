@@ -46,7 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   process.chdir(originalDirectory)
   process.env = OLD_ENV
-  fssync.rmdirSync(runnerTempDir as string, {recursive: true})
+  fssync.rmSync(runnerTempDir as string, {recursive: true})
   runnerTempDir = null
 })
 
